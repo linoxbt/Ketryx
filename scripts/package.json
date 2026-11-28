@@ -1,0 +1,14 @@
+{
+  "name": "@ketryx/scripts",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": { "typecheck": "tsc -p tsconfig.json" },
+  "dependencies": {
+    "@celo/attribution-tags": "^0.7.0",
+    "@ketryx/chain": "workspace:*",
+    "@ketryx/core": "workspace:*",
+    "@selfxyz/agent-sdk": "^0.3.1",
+    "viem": "^2.58.8"
+  }
+}

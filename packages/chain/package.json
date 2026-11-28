@@ -1,0 +1,13 @@
+{
+  "name": "@ketryx/chain",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": { ".": "./src/index.ts" },
+  "scripts": { "typecheck": "tsc -p tsconfig.json" },
+  "dependencies": {
+    "@celo/attribution-tags": "^0.7.0",
+    "@ketryx/core": "workspace:*",
+    "viem": "^2.58.8"
+  }
+}

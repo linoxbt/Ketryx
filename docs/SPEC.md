@@ -11,11 +11,11 @@ A ground-truth network where agents buy physical-world verification from distinc
 | Network | Celo mainnet (chainId 42220). Development on Celo Sepolia (chainId 11142220) |
 | Deadline | Mon 7 Dec 2026, 09:00 GMT (10:00 Lagos). Winners announced Fri 11 Dec |
 | Builder | Lino · Mirror Labs |
-| Status | v1.1, revised 28 Nov 2026 after spec review (supersedes v1.0 of 27 Nov) |
+| Status | v1.1, revised 28 Nov 2026 after spec review and the Phase 0 checks (supersedes v1.0 of 27 Nov) |
 
 > **One line:** pay over x402, and Ketryx sends distinct, Self-verified humans the target didn't choose to look at a real place, compares what they saw, sends the verdict to the requester, and pays the witnesses in cNGN, with every step recorded on Celo.
 
-Every SDK call, endpoint, contract address and limit in this document was taken from the sponsors' primary documentation on 27 Nov 2026. Anything not yet confirmed is marked **[VERIFY]** and collected in section 19.
+Every SDK call, endpoint, contract address and limit in this document was taken from the sponsors' primary documentation on 27 Nov 2026. Anything not yet confirmed is marked **[VERIFY]** and collected in section 19. Items resolved by the Phase 0 checks on 28 Nov are marked **[VERIFIED 28 Nov]**; the evidence is in `docs/VERIFY-RESULTS.md`.
 
 ---
 
@@ -31,11 +31,12 @@ Every SDK call, endpoint, contract address and limit in this document was taken 
 | 6 | **Witnesses are concentrated in 1–2 dense clusters** instead of spread across two cities. | 19, 20 |
 | 7 | **Repricing:** BUILD_STAGE goes from $12 to $20 (witness from $2.50 to $4.50). Basic stays cheap for volume. | 3.3 |
 | 8 | **Reports are private by default.** No public photos, no target names on the public index. Removes the defamation risk and the face-blurring work. | 8.1, 10.1, 14 |
-| 9 | **Stack cut:** Next.js → Vite static app (also a MiniPay Mini App). BullMQ + Redis → pg-boss on Postgres. R2 → Supabase Storage. Ramp cash-out and witness ERC-8004 feedback become stretch goals. | 5, 8.6, 9, 10, 12, 15, 16 |
+| 9 | **Stack cut:** Next.js → Vite static app (also a MiniPay Mini App). BullMQ + Redis → pg-boss on Postgres. R2 → Supabase Storage. Witness ERC-8004 feedback becomes a stretch goal. Ramp cash-out is dropped: Textile Ramp has no NGN provider on Celo (checked 28 Nov). | 4.4, 5, 8.3, 8.6, 9, 10, 11.5, 12, 15, 16 |
 | 10 | **Earlier schedule:** blocker checks on day 0, contract on mainnet Sun 29 Nov, a crude end-to-end mainnet job by Mon 30 Nov. | 18 |
 | 11 | **Lender-first pitch.** A lending agent paying for a merchant shop check is the lead example of an agent buying physical verification. | 3.1, 20, 21 |
 | 12 | **MiniPay as the main requester wallet** for human buyers. | 4.2, 10.1 |
 | 13 | **Committed signer check** in `commitEvidence` (ecrecover + registry lookup), plus a note on Celo's 256-block `blockhash` window. | 6.3, 7.2 |
+| 14 | **Phase 0 results (28 Nov):** Textile minimum is $1 (one swap per job confirmed), Ramp is not on Celo, USD₮ x402 domain is "Tether USD" v1, the Self agent-key encoding is confirmed, Self mainnet allows 10 agents per human, Nigeria has full Self support, and challenge codes use Crockford base32. | 6.4, 7.2, 8.2, 11, 19 |
 
 ---
 
@@ -164,7 +165,7 @@ Job types are data (a checklist and shot list per type), so all four cost little
 - BUILD_STAGE is repriced. A 30–90 minute site visit with travel is not worth $2.50 to a witness, and a diaspora requester is comparing against a flight home or a relative's word. $20 is still low for that buyer.
 - The reserve covers the extra witness when needed, swap fees, relayed gas, vision-model cost and the facilitator fee once free credits run out. Unused reserve is the Ketryx margin.
 - Agent buyers using `@x402/fetch` must raise the default $1 spending cap (11.8). The docs and MCP server say so up front.
-- **[VERIFY]** Textile's minimum trade size on Celo (section 6.8).
+- Textile's minimum trade is $1 of notional **[VERIFIED 28 Nov]**, so every job's payout swaps on its own (section 6.8).
 
 ---
 
@@ -202,7 +203,7 @@ The agent calls `POST https://api.ketryx.xyz/v1/jobs` with `@x402/fetch`, uses t
 4. The backend builds the evidence manifest and computes the commitment. The witness's agent key (held by Ketryx in v1; see 6.0) signs the EIP-712 commitment, and the backend relays `commitEvidence` onchain.
 5. Once every witness has committed (or the commit deadline passes), the backend triggers reveals. Each manifest and salt is revealed onchain and the photos are unsealed for scoring.
 6. The verdict is finalised and sent to the requester. Valid witnesses receive cNGN in their payout wallet, and the bot sends the Celoscan link.
-7. *(Stretch goal)* Cash-out: the witness taps **Cash out to bank** and Ketryx runs the Textile Ramp sell flow. Shipped only if Ramp sell is confirmed on chainId 42220 (19, item 3). Otherwise the bot points witnesses to MiniPay's own cash-out.
+7. Cash-out: Textile Ramp has no NGN provider on Celo **[VERIFIED 28 Nov]** (Busha runs on BSC and Base only), so Ketryx doesn't run a bank cash-out. The bot points witnesses to MiniPay's own cash-out or Celo's ramp directory.
 
 ---
 
@@ -297,7 +298,7 @@ Refunds are paid from TREASURY by the operator and recorded onchain with `record
 
 ### 6.4 Challenge codes
 
-Each assigned witness gets a **personal** code: `base32(keccak256(seed ‖ agentId))[0..5]` with a K prefix and a hyphen, for example K7-4QX2. It's handwritten on paper and must be legible in the code shot.
+Each assigned witness gets a **personal** code: the first 5 Crockford base32 characters of `keccak256(seed ‖ agentId)`, shown as K + 1 character + hyphen + 4 characters, for example K7-4QX2. Crockford's alphabet has no I, L, O or U, so handwriting can't be misread as a different valid code; when comparing, O is read as 0 and I/L as 1. The code is handwritten on paper and must be legible in the code shot.
 
 - Personal codes stop one person photographing for everyone, because each image must contain a different code.
 - Handwriting is harder to fake than a code on a screen, so codes shown on another phone are rejected.
@@ -390,7 +391,7 @@ Funds are custodial for minutes, but every movement is tied to a jobId onchain.
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.24;
 
-interface ISelfAgentRegistry {                 // [VERIFY] exact ABI against deployed contract
+interface ISelfAgentRegistry {                 // [VERIFIED 28 Nov] against @selfxyz/agent-sdk ABI + mainnet reads
     function isProofFresh(uint256 agentId) external view returns (bool);
     function getHumanNullifier(uint256 agentId) external view returns (uint256);
     function getAgentId(bytes32 agentKey) external view returns (uint256);
@@ -449,7 +450,7 @@ contract KetryxJobs is EIP712, AccessControl, ReentrancyGuard, Pausable {
 
 ### 7.2 Contract rules
 
-- **`commitEvidence` signer check:** recover the signer from the EIP-712 `Commit` digest, then require `SELF.getAgentId(bytes32(uint256(uint160(signer)))) == agentId`. **[VERIFY]** the agent-key encoding `getAgentId` expects. Fallback: the operator passes the agent address, and the contract checks both the recovered signer and the registry lookup.
+- **`commitEvidence` signer check:** recover the signer from the EIP-712 `Commit` digest, then require `SELF.getAgentId(bytes32(uint256(uint160(signer)))) == agentId`. This is the agent-key encoding Self documents for EVM agents **[VERIFIED 28 Nov]**.
 - `assign()` and `addWitness()` call `SELF.isProofFresh` for each agentId and require pairwise-distinct `getHumanNullifier` values. Distinct humans are enforced onchain, not just in the backend.
 - Commitments can't change after they're set. Reveals are accepted only after every assigned witness has committed or `commitDeadline` has passed.
 - `payout` requires status Finalized, the sum of cNGN at most the cNGN allowance from SETTLER, and each agentId to be a witness on the job with a revealed manifest. Each agentId is paid at most once per job.
@@ -504,11 +505,11 @@ app.use(paymentMiddleware({
       payTo: process.env.TREASURY_ADDRESS!,
       price: { amount: "5000000",                         // 5.00 USDT (6 decimals)
                asset: "0x48065fbBE25f71C9282ddf5e1cD6D6A887483D5e",
-               extra: { name: "Tether USD" } } }] },      // [VERIFY] extra.version for USDT
+               extra: { name: "Tether USD", version: "1" } } }] }, // [VERIFIED 28 Nov]
 }, server));
 ```
 
-Never use a bare price like `"$5"` on Celo, because it silently resolves to USDC. Always pass the explicit amount, asset and extra. An optional second `accepts` entry is cNGN (6 decimals, Permit2, `extra.name` "cNGN", no gas-sponsoring extension).
+Never use a bare price like `"$5"` on Celo, because it silently resolves to USDC. Always pass the explicit amount, asset and extra (`packages/chain` `exactUsdtAccept`). USD₮ signs as "Tether USD" version "1": it matches the onchain `DOMAIN_SEPARATOR` and x402.celo.org/skill.md. Never use the 18-decimal USD₮ fee adapter `0x0E2A…6f72`, which reports the same name; pricing against it is a 10^12 error. An optional second `accepts` entry is cNGN (6 decimals, Permit2, `extra.name` "cNGN", no gas-sponsoring extension).
 
 ### 8.3 Witness API (called by the Mini App only)
 
@@ -528,7 +529,6 @@ Never use a bare price like `"$5"` on Celo, because it silently resolves to USDC
 | POST /w/submissions/:id/presign | Signed upload URLs, one per required shot |
 | POST /w/submissions/:id/commit | Server builds the manifest, signs the EIP-712 Commit with the agent key, relays it |
 | GET /w/earnings | Paid jobs, cNGN totals, Celoscan links |
-| POST /w/cashout | *(Stretch goal)* Textile Ramp sell: list banks, resolve the account, create the transfer, return deposit details |
 
 ### 8.4 Self verifier setup
 
@@ -647,13 +647,14 @@ New listings start as experimental. Once listed, other agents can find Ketryx wi
 |---|---|
 | Package | @selfxyz/agent-sdk (0.3.1+), Node 18+. Classes SelfAgent, Ed25519Agent, SelfAgentVerifier |
 | Registration | `requestRegistration({ mode:'linked', network:'mainnet', humanAddress, disclosures:{ minimumAge:18 } })` returns scanUrl, deepLink, humanInstructions; `waitForCompletion()`; `exportKey()` within 30 min |
-| Supported documents | **[VERIFY day 0]** Nigerian e-passports on mainnet; NFC needed on the witness's phone |
+| Supported documents | Nigeria (NG) has full support (DSC + CSCA) per Self's country list **[VERIFIED 28 Nov, docs]**. A real scan on a witness phone is still pending (`pnpm day0:self-passport`). NFC needed on the phone. |
 | REST base | https://agent-api.self.xyz (override with SELF_AGENT_API_BASE) |
 | Signed request headers | x-self-agent-signature, x-self-agent-timestamp, x-self-agent-address (ECDSA) |
 | Signature digest | keccak256(timestamp + METHOD + pathWithQuery + keccak256(body)) |
 | Verifier defaults | sybilLimit 1, replayProtection on, maxAge 5 min, cacheTtl 1 min, requireSelfProvider |
 | SelfAgentRegistry | 0xaC3DF9ABf80d0F5c020C06B04Cced27763355944 (mainnet) · 0x043DaCac8b0771DD5b444bCC88f2f8BBDBEdd379 (Sepolia) |
 | Registry views used | getAgentId, isVerifiedAgent, isProofFresh, proofExpiresAt, getHumanNullifier, sameHuman, getAgentCountForHuman, maxAgentsPerHuman |
+| Agents per human | `maxAgentsPerHuman` is **10 on mainnet** (read 28 Nov). Self alone doesn't stop one passport holding several agents, so Ketryx's one-witness-per-nullifier check (4.1 step 5) is essential. |
 | SelfReputationRegistry | 0x69Da18CF4Ac27121FD99cEB06e38c3DC78F363f4 (mainnet) |
 | SelfValidationRegistry | 0x71a025e0e338EAbcB45154F8b8CA50b41e7A0577 (mainnet) |
 | Gotchas | `isVerifiedAgent` stays true after expiry, so always check `isProofFresh`. The replay cache is per process, so run a single API instance or share it via Postgres. Mainnet only accepts real documents; Sepolia only accepts mock passports. |
@@ -670,13 +671,13 @@ New listings start as experimental. Once listed, other agents can find Ketryx wi
 | Swap | Approve takerPays to quote.reactor; check expiresAt; broadcast transactions.swap from the taker (always this tx) |
 | Attribution | Append the ERC-8021 suffix to transactions.swap.data. With an API key, leave includeAttribution off |
 | Limits | 60 req/min; 4 outstanding RFQs per key or IP; 75 s client timeout on /rfq/request; no_quote returns HTTP 200, so branch on data.status |
-| Minimum trade | **[VERIFY day 0]** with a $1 preview; decides one-swap-per-job vs batching (6.8) |
+| Minimum trade | $1 of notional (docs) **[VERIFIED 28 Nov]**. Live previews: $1 → 1,440.57 cNGN, $3 → 4,321.70 cNGN, fee 0.02%, about 145k USD₮ of liquidity. One swap per job. |
 | Webhooks | Optional in v1 (polling is used). POST /v1/webhooks (partner key, webhooks:manage); events rfq.filled, rfq.failed, rfq.expired; header Textile-Signature t=…,v1=HMAC-SHA256(secret, t + '.' + rawBody); dedupe on Textile-Event-Id; a late rfq.filled can supersede failed or expired for 24 h |
 | Celo corridors | cNGN↔USDT, wARS, wBRL, wMXN, wCOP, IDRX ↔ USDT, and others |
 
-### 11.5 Textile Ramp (witness cash-out to bank) — stretch goal
+### 11.5 Textile Ramp (witness cash-out to bank) — not available on Celo
 
-Shipped only if item 3 in section 19 confirms Ramp sell on chainId 42220.
+`GET /v2/ramp/providers?fiat=NGN&token=CNGN&chainId=42220&side=sell` returned no providers on 28 Nov 2026; the only NGN provider (Busha) runs on chainIds 56 and 8453. **Ketryx doesn't build cash-out.** The table below is kept for reference in case Celo is added.
 
 | Item | Value |
 |---|---|
@@ -905,12 +906,12 @@ The external unknowns are tested first and the walking skeleton is pulled forwar
 | Tue 1 Dec | Mini App capture → signed upload → commit relay; reveal; settlement automated. Watch the Corridors livestream at 14:00 GMT | Onboard witnesses on mainnet |
 | Wed 2 Dec | Scoring worker, decision rules, escalation; requester tiering (8.5) | **First real independent job end to end**; 3+ jobs |
 | Thu 3 Dec | AskBots round 2 fixes; private report page; office hours 12:00 GMT | 8+ jobs |
-| Fri 4 Dec | MCP server; buy listing PR; escalation tested live. *Stretch:* Ramp cash-out if 42220 is supported | 15+ jobs; schedule the BUILD_STAGE hero job; get one external agent to call Ketryx |
+| Fri 4 Dec | MCP server; buy listing PR; escalation tested live | 15+ jobs; schedule the BUILD_STAGE hero job; get one external agent to call Ketryx |
 | Sat 5 Dec | Polish and hardening; README, PROTOCOL (trust model first) and RELAYER docs. *Stretch:* witness ERC-8004 feedback | 25+ jobs; capture a NOT_CONFIRMED case |
 | Sun 6 Dec | Record the demo; freeze the code | Collect named-user quotes (a requester, ideally a lender, and two witnesses) |
 | Mon 7 Dec | Submit before 09:00 GMT (10:00 Lagos) | Post on X tagging @Celo and @CeloDevs |
 
-**Cut order if behind schedule** (first to go first): Ramp cash-out → witness ERC-8004 feedback → STOCK_CHECK and ADDRESS_PRESENCE (keep SHOP_EXISTS and BUILD_STAGE) → buy listing → MCP server. Never cut: the Self checks, the x402 payment, the tagged swap, payouts.
+**Cut order if behind schedule** (first to go first): witness ERC-8004 feedback → STOCK_CHECK and ADDRESS_PRESENCE (keep SHOP_EXISTS and BUILD_STAGE) → buy listing → MCP server. Never cut: the Self checks, the x402 payment, the tagged swap, payouts.
 
 ---
 
@@ -923,7 +924,7 @@ The external unknowns are tested first and the walking skeleton is pulled forwar
 | Witnesses spread too thin to cover jobs | High | Concentrate them in 1–2 dense clusters; the quote blocks jobs without coverage (pool ≥ 2× needed) |
 | Too few paying independent requesters | Medium | Recruit requesters with targets *inside* the clusters; lenders first; MiniPay for low-friction USD₮ payment; Ketryx MCP for agents |
 | Textile minimum size above per-job payout | Medium | Test on day 0; batch only if forced, and raise the jobs target to keep 25 tagged swaps (6.8) |
-| Ramp not on Celo | Medium | Ramp is a stretch goal; point witnesses to MiniPay cash-out instead |
+| Ramp not on Celo | **Confirmed 28 Nov** | No bank cash-out in Ketryx; point witnesses to MiniPay cash-out |
 | Judges read "independence" as overclaimed | Medium | State the trust model (6.0) up front in the README, PROTOCOL.md and the demo |
 | Defamation claim from a NOT_CONFIRMED target | Low (hackathon), real at scale | Private reports, observation-only wording, nothing target-specific public or onchain |
 | Gallery uploads or GPS spoofing | Medium | Personal handwritten codes, timing, duplicates, cross-witness matching; GPS is only a signal |
@@ -934,19 +935,23 @@ The external unknowns are tested first and the walking skeleton is pulled forwar
 
 ### [VERIFY] items, in priority order
 
-1. **Self mainnet registration with Nigerian e-passports** (NFC read works, the country's certificate is accepted) on typical witness phones. *Day 0.*
-2. **Textile minimum trade size** for USD₮ to cNGN on Celo (run a $1 preview). *Day 0.*
-3. **Textile Ramp sell on chainId 42220** (`GET /v2/ramp/providers`). *Day 0; decides whether cash-out exists.*
-4. **MiniPay** supports the EIP-712 signature `@x402/fetch` needs, and can hold and display cNGN. *Day 0.*
-5. Exact SelfAgentRegistry ABI for `isProofFresh`, `getHumanNullifier` and `getAgentId` (including the agent-key encoding), from the verified contract on Celoscan.
-6. USD₮ EIP-712 version field for the x402 `extra` (the token table names "Tether USD"; confirm the version).
-7. Whether Telegram's in-app camera honours `capture=environment` on Android and iOS.
-8. `giveFeedback` availability on SelfReputationRegistry for witness agentIds (stretch only).
-9. AskBots round 2 date (newsletter: Thu 3 Dec; event page: Fri 4 Dec).
-10. Celoscan verifier URL for `forge verify`.
-11. MiniPay Mini App registration process for ketryx.xyz.
+Phase 0 ran the read-only checks on 28 Nov 2026 (`pnpm day0:check`; results in `docs/VERIFY-RESULTS.md`).
 
----
+| # | Item | Status |
+|---|---|---|
+| 1 | Self mainnet registration with Nigerian e-passports on typical witness phones | **Docs: supported** (NG, DSC + CSCA). **Open:** one real scan with `pnpm day0:self-passport --human 0x…` |
+| 2 | Textile minimum trade size, USD₮ → cNGN on Celo | **Verified:** $1 minimum; $3 previews fine. One swap per job. |
+| 3 | Textile Ramp sell on chainId 42220 | **Verified: not available.** Cash-out dropped. |
+| 4 | MiniPay supports the EIP-712 signature `@x402/fetch` needs, and shows cNGN | **Open:** real phone, Phase 7 |
+| 5 | SelfAgentRegistry ABI and agent-key encoding | **Verified:** SDK ABI + mainnet reads; key = `bytes32(uint256(uint160(addr)))`; `maxAgentsPerHuman` = 10 |
+| 6 | USD₮ EIP-712 name and version for x402 `extra` | **Verified:** "Tether USD", "1" (DOMAIN_SEPARATOR match + x402 skill) |
+| 7 | Telegram in-app camera honours `capture=environment` (Android and iOS) | **Open:** real phones, Phase 4 |
+| 8 | `giveFeedback` on SelfReputationRegistry for witness agentIds (stretch) | Docs show `giveFeedback` on SelfReputationRegistry; untested |
+| 9 | AskBots round 2 date (newsletter: Thu 3 Dec; event page: Fri 4 Dec) | **Open** |
+| 10 | Celoscan verifier URL for `forge verify` | **Open:** Phase 1 |
+| 11 | MiniPay Mini App registration process for ketryx.xyz | **Open:** Phase 7 |
+
+Also confirmed: Celo block time is 1.00 s (the EVM `blockhash` window is about 4 minutes, §6.3); the x402 facilitator lists `eip155:42220`; the ERC-8004 Identity Registry is deployed at the documented address.
 
 ## 20. Traction plan and KPIs
 

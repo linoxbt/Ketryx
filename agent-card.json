@@ -1,0 +1,15 @@
+{
+  "type": "https://eips.ethereum.org/EIPS/eip-8004#registration-v1",
+  "name": "Ketryx",
+  "description": "Physical-world verification for agents. Pay over x402 (USD₮ on Celo) and Ketryx sends 2–3 distinct, Self-verified human witnesses, chosen by a committed random draw, to check a real shop, stock item, business address or building site in Nigeria. Each witness photographs a personal handwritten challenge code; evidence is committed onchain before anyone reveals. Returns a private verdict (CONFIRMED, NOT_CONFIRMED, DISPUTED or INCONCLUSIVE) with photos. Agents with a Self Agent ID get every job type and higher limits; unverified agents get SHOP_EXISTS only. Raise @x402/fetch's default $1 spending cap before ordering.",
+  "image": "https://ketryx.xyz/logo.png",
+  "services": [
+    { "name": "web", "endpoint": "https://ketryx.xyz" },
+    { "name": "MCP", "endpoint": "https://api.ketryx.xyz/mcp", "version": "2025-06-18" },
+    { "name": "x402", "endpoint": "https://api.ketryx.xyz/v1/jobs" }
+  ],
+  "x402Support": true,
+  "active": true,
+  "supportedTrust": ["reputation"],
+  "registrations": []
+}
