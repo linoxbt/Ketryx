@@ -1,0 +1,26 @@
+{
+  "name": "@ketryx/contracts",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "forge build",
+    "test": "forge test",
+    "vectors": "tsx vectors/write.ts",
+    "typecheck": "tsc -p tsconfig.json",
+    "bindings": "tsx deploy/bindings.ts",
+    "e2e": "tsx e2e/local.ts",
+    "deploy:celo": "tsx deploy/deploy.ts --chain 42220",
+    "deploy:sepolia": "tsx deploy/deploy.ts --chain 11142220"
+  },
+  "devDependencies": {
+    "@foundry-rs/anvil": "1.7.1",
+    "@foundry-rs/forge": "1.7.1"
+  },
+  "dependencies": {
+    "@ketryx/core": "workspace:*",
+    "viem": "^2.58.8",
+    "@ketryx/chain": "workspace:*",
+    "@celo/attribution-tags": "^0.7.0"
+  }
+}

@@ -4,7 +4,7 @@ A ground-truth network where agents buy physical-world verification from distinc
 
 Pay over x402, and Ketryx sends distinct, Self-verified humans the target didn't choose to look at a real place, compares what they saw, sends the verdict to the requester, and pays the witnesses in cNGN, with every step recorded on Celo.
 
-> **Status:** Phase 0 of 8 (foundations and day-0 checks). Built for *Agents Open for Business* (Celo × Loops House): Self Agent ID and Stablecoin Corridors tracks.
+> **Status:** Phases 0–1 of 8 built (foundations, day-0 checks, KetryxJobs contract). Next: API core. Built for *Agents Open for Business* (Celo × Loops House): Self Agent ID and Stablecoin Corridors tracks.
 
 ## Trust model (v1)
 
@@ -23,7 +23,9 @@ packages/
   core/      canonical JSON, hashing, EIP-712 commit types, random draw, challenge codes,
              job catalogue and pricing, requester tiers, state machine, geo, zod schemas
   chain/     Celo addresses, attribution-tagged wallet client, Self registry reads,
-             Textile RFQ client, x402 asset config, ERC-8004 ABI
+             Textile RFQ client, x402 asset config, ERC-8004 ABI, KetryxJobs ABI
+  contracts/ KetryxJobs.sol (Foundry), unit + fuzz tests, cross-language vectors,
+             tagged deploy script, Anvil end-to-end run (see its README)
 scripts/day0/
   check.ts            read-only checks of the spec's [VERIFY] items
   self-passport.ts    real e-passport through Self registration (linked mode)
@@ -32,13 +34,14 @@ scripts/day0/
 agent-card.json       ERC-8004 registration file
 ```
 
-Coming in later phases: `packages/contracts`, `packages/consensus`, `packages/mcp`, `apps/api`, `apps/workers`, `apps/bot`, `apps/miniapp`, `apps/web`.
+Coming in later phases: `packages/consensus`, `packages/mcp`, `apps/api`, `apps/workers`, `apps/bot`, `apps/miniapp`, `apps/web`.
 
 ## Develop
 
 Requires Node 22 and pnpm 10.
 
 ```bash
+git submodule update --init --recursive   # forge-std + OpenZeppelin
 pnpm install
 pnpm test          # unit tests
 pnpm typecheck

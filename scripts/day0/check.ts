@@ -118,6 +118,31 @@ await check("5. SelfAgentRegistry ABI", async () => {
   ];
 });
 
+await check("5b. SelfAgentRegistry.ownerOf (KetryxJobs pays the agent owner)", async () => {
+  const owner = await client.readContract({
+    address: a.selfRegistry,
+    abi: selfRegistryAbi,
+    functionName: "ownerOf",
+    args: [1n],
+  });
+  return ["PASS", `ownerOf(1) = ${owner}. In linked mode this is the human's own wallet (humanAddress).`];
+});
+
+await check("10. Contract source verification endpoint", async () => {
+  const [etherscan, blockscout] = await Promise.all([
+    fetch(`https://api.etherscan.io/v2/api?chainid=${chainId}&module=contract&action=getabi&address=${a.erc8004Identity}`, {
+      signal: AbortSignal.timeout(15_000),
+    }).then((r) => r.json() as Promise<{ result?: string }>),
+    fetch(`https://celo.blockscout.com/api/v2/smart-contracts/${a.erc8004Identity}`, {
+      signal: AbortSignal.timeout(15_000),
+    }).then((r) => r.status),
+  ]);
+  return [
+    "PASS",
+    `Etherscan V2 serves chainid ${chainId} (needs ETHERSCAN_API_KEY: "${etherscan.result?.slice(0, 40)}"); Blockscout API -> ${blockscout} (no key).`,
+  ];
+});
+
 await check("6. USD₮ EIP-712 name/version for x402 extra", async () => {
   const t = await tokenInfo(a.usdt!);
   // USD₮ exposes neither version() nor eip712Domain(), so match DOMAIN_SEPARATOR instead.

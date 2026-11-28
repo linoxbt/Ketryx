@@ -2,16 +2,16 @@
 
 The 9-day plan from `SPEC.md` §18, split into 8 phases. Each phase ends with something that runs and an exit check that must pass before the next phase starts. Phases follow the job's own path through the system: foundations → contract → paid job → witnesses → evidence → verdict → payout → requester surfaces.
 
-| Phase | Name | Target date | Spec sections |
-|---|---|---|---|
-| 0 | Foundations and day-0 checks | Sat 28 Nov | 2, 11, 15, 16, 19 |
-| 1 | KetryxJobs contract | Sun 29 Nov | 7 |
-| 2 | API core: quote, paid jobs, requester tiers | Mon 30 Nov | 8.1, 8.2, 8.4, 8.5, 13 |
-| 3 | Witness onboarding: Telegram bot + Self | Mon 30 Nov – Tue 1 Dec | 4.1, 6.2, 8.3, 9 |
-| 4 | Draw, capture, commit and reveal | Tue 1 Dec | 4.4, 6.3–6.5, 8.6, 9 |
-| 5 | Scoring and verdict | Wed 2 Dec | 6.6, 6.7, 11.9 |
-| 6 | Settlement: Textile swap and payouts | Wed 2 Dec | 6.8, 11.4 |
-| 7 | Requester surfaces, docs and submission | Thu 3 – Mon 7 Dec | 10, 20–22 |
+| Phase | Name | Target date | Spec sections | Status |
+|---|---|---|---|---|
+| 0 | Foundations and day-0 checks | Sat 28 Nov | 2, 11, 15, 16, 19 | **Code done.** Operator steps pending (passport scan, enrollment, ERC-8004) |
+| 1 | KetryxJobs contract | Sun 29 Nov | 7 | **Code done**, 56 forge tests + Anvil E2E green. Sepolia/mainnet deploy pending keys |
+| 2 | API core: quote, paid jobs, requester tiers | Mon 30 Nov | 8.1, 8.2, 8.4, 8.5, 13 | Next |
+| 3 | Witness onboarding: Telegram bot + Self | Mon 30 Nov – Tue 1 Dec | 4.1, 6.2, 8.3, 9 | |
+| 4 | Draw, capture, commit and reveal | Tue 1 Dec | 4.4, 6.3–6.5, 8.6, 9 | |
+| 5 | Scoring and verdict | Wed 2 Dec | 6.6, 6.7, 11.9 | |
+| 6 | Settlement: Textile swap and payouts | Wed 2 Dec | 6.8, 11.4 | |
+| 7 | Requester surfaces, docs and submission | Thu 3 – Mon 7 Dec | 10, 20–22 | |
 
 Phases 3 and 4 overlap with 2, because the bot and Mini App don't depend on the paid-job API. The **walking skeleton** (one crude job end to end on mainnet, with operator scripts filling the gaps) is assembled from phases 1, 2 and 6 by Mon 30 Nov.
 
@@ -39,7 +39,9 @@ Phases 3 and 4 overlap with 2, because the bot and Mini App don't depend on the 
 
 ## Phase 1: KetryxJobs contract
 
-**Build:** `packages/contracts` (Foundry): KetryxJobs.sol as in §7 (record-only fees, commit-reveal, onchain distinct-nullifier check, ecrecover + `getAgentId` signer check, payout router, `recordRefund`, pause). Mock Self registry. Unit + fuzz tests. Deploy scripts for Sepolia and mainnet, verified on Celoscan. Generated TypeScript bindings into `packages/chain`.
+**Build:** `packages/contracts` (Foundry): KetryxJobs.sol as in §7 (record-only fees, commit-reveal, onchain distinct-nullifier check, ecrecover + `getAgentId` signer check, payout to the Self agent owner, `recordRefund`, cancel, pause). Mock Self registry. Unit + fuzz tests. Cross-language vectors. Tagged deploy script for Sepolia and mainnet; Celoscan/Blockscout verification. Generated TypeScript bindings into `packages/chain`. Local Anvil end-to-end run.
+
+**Done (28 Nov):** everything above runs green locally and in CI. **Remaining (operator):** fund a deployer, set `ADMIN_ADDRESS`, `OPERATOR_ADDRESS`, `SETTLER_ADDRESS`, `KETRYX_TAG`, then `deploy:sepolia -- --mock-cngn`, `deploy:celo`, and verify the source.
 
 **Exit check:** contract tests green, including a cross-check that the Solidity commitment and EIP-712 digest equal the `packages/core` values; deployed and verified on mainnet; the `openJob` tx passes `verifyTx`.
 

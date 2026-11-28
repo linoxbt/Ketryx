@@ -9,6 +9,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          submodules: recursive
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
@@ -17,3 +19,15 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm typecheck
       - run: pnpm test
+
+      # Contracts (Foundry comes from the @foundry-rs/forge and @foundry-rs/anvil dev dependencies)
+      - name: forge build
+        run: pnpm --filter @ketryx/contracts build
+      - name: forge test
+        run: pnpm --filter @ketryx/contracts test
+      - name: ABI bindings are up to date
+        run: |
+          pnpm --filter @ketryx/contracts bindings
+          git diff --exit-code packages/chain/src/ketryxJobs.ts
+      - name: End-to-end job on Anvil
+        run: pnpm --filter @ketryx/contracts e2e

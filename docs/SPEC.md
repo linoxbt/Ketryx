@@ -37,6 +37,7 @@ Every SDK call, endpoint, contract address and limit in this document was taken 
 | 12 | **MiniPay as the main requester wallet** for human buyers. | 4.2, 10.1 |
 | 13 | **Committed signer check** in `commitEvidence` (ecrecover + registry lookup), plus a note on Celo's 256-block `blockhash` window. | 6.3, 7.2 |
 | 14 | **Phase 0 results (28 Nov):** Textile minimum is $1 (one swap per job confirmed), Ramp is not on Celo, USD₮ x402 domain is "Tether USD" v1, the Self agent-key encoding is confirmed, Self mainnet allows 10 agents per human, Nigeria has full Self support, and challenge codes use Crockford base32. | 6.4, 7.2, 8.2, 11, 19 |
+| 15 | **Phase 1 contract:** `payout` pays each witness agent's Self NFT owner (the human's own wallet) instead of operator-supplied addresses; `addWitness` takes new deadlines; added `cancel`, `paymentRecorded` and `nullifierUsed`; deployments go through `deployTagged`. | 6.8, 7 |
 
 ---
 
@@ -362,7 +363,7 @@ The vision call (one per job, after reveal) receives the job spec, the optional 
 2. Settlement computes the total cNGN owed: the sum of per-witness USD amounts at the moment of the quote.
 3. Textile `POST /v2/rfq/request` with chainId 42220, sellToken USD₮, buyToken cNGN, buyAmount = total cNGN (exact output), taker = SETTLER wallet. Approve `takerPays` to `quote.reactor` if needed, check `expiresAt`, then broadcast `transactions.swap` with the attribution suffix appended to its data.
 4. Report the tx hash with `POST /v2/rfq/ID/submit` (header `X-Rfq-Claim`). Confirm by polling `GET /v2/rfq/ID`. (The webhook is optional; polling is enough for v1.)
-5. `KetryxJobs.payout(jobId, witnesses[], amounts[])` pulls cNGN from SETTLER (prior allowance) and transfers it to each witness's payout wallet. It emits `WitnessPaid` per witness, so job, payment and recipient are linked onchain.
+5. `KetryxJobs.payout(jobId, agentIds[], amounts[])` pulls cNGN from SETTLER (prior allowance) and transfers it to each witness agent's owner in the Self registry, which is the witness's own payout wallet. It emits `WitnessPaid` per witness, so job, payment and recipient are linked onchain.
 6. Ketryx messages each paid witness the Celoscan link. *(Stretch goal: ERC-8004 feedback for each paid witness; see 11.6.)*
 7. **One swap per job is the default**, because each tagged swap counts toward the Corridors traction metric. Batching is used only if a $1 preview on day 0 shows Textile's minimum trade is above the smallest per-job payout ($3.00). If batching is forced:
    - settlement waits up to 30 minutes and swaps for several finalised jobs at once, while payouts still happen per job;
@@ -387,83 +388,91 @@ Funds are custodial for minutes, but every movement is tied to a jobId onchain.
 
 ### 7.1 Interface
 
-```solidity
-// SPDX-License-Identifier: MIT
-pragma solidity ^0.8.24;
+Built in Phase 1: `packages/contracts/src/KetryxJobs.sol` (Solidity 0.8.24, OpenZeppelin 5.6.1). The ABI is generated into `packages/chain/src/ketryxJobs.ts`. Summary:
 
-interface ISelfAgentRegistry {                 // [VERIFIED 28 Nov] against @selfxyz/agent-sdk ABI + mainnet reads
+```solidity
+interface ISelfAgentRegistry {            // [VERIFIED 28 Nov] SDK ABI + mainnet reads
+    function getAgentId(bytes32 agentPubKey) external view returns (uint256);
     function isProofFresh(uint256 agentId) external view returns (bool);
     function getHumanNullifier(uint256 agentId) external view returns (uint256);
-    function getAgentId(bytes32 agentKey) external view returns (uint256);
+    function ownerOf(uint256 agentId) external view returns (address); // human's wallet in linked mode
 }
 
-contract KetryxJobs is EIP712, AccessControl, ReentrancyGuard, Pausable {
+contract KetryxJobs is EIP712("Ketryx", "1"), AccessControl, ReentrancyGuard, Pausable {
     enum Status  { None, Funded, Assigned, Revealed, Finalized, Settled, Refunded, Cancelled }
     enum Verdict { None, Confirmed, NotConfirmed, Disputed, Inconclusive }
 
-    struct Job {
-        bytes32 specHash; address requester; uint128 feeUsdt; bytes32 paymentTx;
-        uint8 maxWitnesses; uint64 commitDeadline; uint64 revealDeadline;
-        bytes32 seedCommit; bytes32 poolHash;
-        Status status; Verdict verdict; bytes32 reportHash;
-    }
+    constructor(address admin, address operator, IERC20 cngn, ISelfAgentRegistry self, address settler);
 
-    bytes32 public constant OPERATOR = keccak256("OPERATOR");
-    IERC20 public immutable CNGN;
-    ISelfAgentRegistry public immutable SELF;
-    address public settler;
-
-    mapping(bytes32 => Job) public jobs;
-    mapping(bytes32 => uint256[]) public witnessesOf;                  // agentIds
-    mapping(bytes32 => mapping(uint256 => bytes32)) public commitmentOf;
-    mapping(bytes32 => mapping(uint256 => bytes32)) public manifestOf;
-
+    // OPERATOR
     function openJob(bytes32 jobId, bytes32 specHash, address requester, uint128 feeUsdt,
-        bytes32 paymentTx, uint8 maxW, uint64 commitDl, uint64 revealDl, bytes32 seedCommit)
-        external onlyRole(OPERATOR);                 // records only; no token transfer
-    function assign(bytes32 jobId, uint256[] calldata agentIds, bytes32 serverSeed,
-        bytes32 poolHash) external onlyRole(OPERATOR);
-        // checks keccak(serverSeed)==seedCommit, isProofFresh, pairwise-distinct getHumanNullifier
-    function addWitness(bytes32 jobId, uint256 agentId) external onlyRole(OPERATOR); // escalation
-    function commitEvidence(bytes32 jobId, uint256 agentId, bytes32 commitment,
-        uint64 deadline, bytes calldata sig) external;   // anyone relays; sig by agent key
-    function revealEvidence(bytes32 jobId, uint256 agentId, bytes32 manifestHash, bytes32 salt)
-        external onlyRole(OPERATOR);  // require keccak(abi.encode(m,salt,agentId))==commitment
-    function finalize(bytes32 jobId, Verdict v, bytes32 reportHash)
-        external onlyRole(OPERATOR);
-    function payout(bytes32 jobId, uint256[] calldata agentIds, address[] calldata to,
-        uint256[] calldata cngn) external onlyRole(OPERATOR) nonReentrant;
-    function recordRefund(bytes32 jobId, address to, uint256 usdt, bytes32 refundTx)
-        external onlyRole(OPERATOR);                 // TREASURY pays; contract records
+        bytes32 paymentTx, uint8 maxWitnesses, uint64 commitDeadline, uint64 revealDeadline,
+        bytes32 seedCommit);                                   // records only; no token transfer
+    function assign(bytes32 jobId, uint256[] agentIds, bytes32 serverSeed, bytes32 poolHash);
+    function addWitness(bytes32 jobId, uint256 agentId, uint64 commitDeadline,
+        uint64 revealDeadline);                                // escalation / replacement
+    function revealEvidence(bytes32 jobId, uint256 agentId, bytes32 manifestHash, bytes32 salt);
+    function finalize(bytes32 jobId, Verdict verdict, bytes32 reportHash);
+    function payout(bytes32 jobId, uint256[] agentIds, uint256[] cngn);   // pays SELF.ownerOf
+    function cancel(bytes32 jobId);
+    function recordRefund(bytes32 jobId, address to, uint128 usdt, bytes32 refundTx);
+
+    // anyone (relayer); signature by the witness agent key
+    function commitEvidence(bytes32 jobId, uint256 agentId, bytes32 commitment, uint64 deadline,
+        bytes sig);
+
+    // DEFAULT_ADMIN
+    function setSettler(address settler);
+    function pause(); function unpause();
+
+    // views
+    function commitDigest(bytes32 jobId, uint256 agentId, bytes32 commitment, uint64 deadline)
+        returns (bytes32);
+    function getJob(bytes32 jobId) returns (Job memory);
+    function getWitnesses(bytes32 jobId) returns (uint256[] memory);
+    function getWitness(bytes32 jobId, uint256 agentId) returns (Witness memory);
+    function nullifierUsed(bytes32 jobId, uint256 nullifier) returns (bool);
+    function paymentRecorded(bytes32 paymentTx) returns (bool);
 
     event JobOpened(bytes32 indexed jobId, address indexed requester, uint256 feeUsdt,
         bytes32 specHash, bytes32 paymentTx);
-    event WitnessesAssigned(bytes32 indexed jobId, uint256[] agentIds, bytes32 serverSeed,
-        bytes32 poolHash);
+    event WitnessesAssigned(bytes32 indexed jobId, uint256[] agentIds, bytes32 serverSeed, bytes32 poolHash);
+    event WitnessAdded(bytes32 indexed jobId, uint256 indexed agentId, uint64 commitDeadline,
+        uint64 revealDeadline);
     event EvidenceCommitted(bytes32 indexed jobId, uint256 indexed agentId, bytes32 commitment);
     event EvidenceRevealed(bytes32 indexed jobId, uint256 indexed agentId, bytes32 manifestHash);
     event JobFinalized(bytes32 indexed jobId, Verdict verdict, bytes32 reportHash);
     event WitnessPaid(bytes32 indexed jobId, uint256 indexed agentId, address to, uint256 cngn);
     event JobRefunded(bytes32 indexed jobId, address to, uint256 usdt, bytes32 refundTx);
+    event JobCancelled(bytes32 indexed jobId);
+    event SettlerUpdated(address settler);
 }
 ```
 
 ### 7.2 Contract rules
 
-- **`commitEvidence` signer check:** recover the signer from the EIP-712 `Commit` digest, then require `SELF.getAgentId(bytes32(uint256(uint160(signer)))) == agentId`. This is the agent-key encoding Self documents for EVM agents **[VERIFIED 28 Nov]**.
-- `assign()` and `addWitness()` call `SELF.isProofFresh` for each agentId and require pairwise-distinct `getHumanNullifier` values. Distinct humans are enforced onchain, not just in the backend.
-- Commitments can't change after they're set. Reveals are accepted only after every assigned witness has committed or `commitDeadline` has passed.
-- `payout` requires status Finalized, the sum of cNGN at most the cNGN allowance from SETTLER, and each agentId to be a witness on the job with a revealed manifest. Each agentId is paid at most once per job.
-- There is no upgradeability in v1. An emergency pause is restricted to DEFAULT_ADMIN.
+- **Signer check in `commitEvidence`:** recover the signer from the EIP-712 `Commit` digest, then require `SELF.getAgentId(bytes32(uint256(uint160(signer)))) == agentId` **[VERIFIED 28 Nov]**. The signature is bound to the job, the chain and the contract.
+- **Distinct, fresh humans:** `assign()` and `addWitness()` require `isProofFresh`, a non-zero `getHumanNullifier`, and a nullifier not already used on the job. This matters because Self mainnet allows 10 agents per passport.
+- **Pay goes to the human, not wherever the operator says:** `payout` takes no recipient addresses. It pays `SELF.ownerOf(agentId)`, which in Self `linked` mode is the witness's own wallet (`humanAddress`, set at onboarding). The operator can't redirect a witness's pay.
+- **Commit-reveal:** commitments can't change. Reveals are accepted only after every assigned witness has committed or `commitDeadline` has passed, and only before `revealDeadline`.
+- **Verdicts:** CONFIRMED, NOT_CONFIRMED or DISPUTED need at least two revealed submissions. INCONCLUSIVE can close a job from Funded, Assigned or Revealed.
+- **Escalation:** `addWitness` adds one witness up to `maxWitnesses`, and can only extend the deadlines, never shorten them.
+- **Payout:** requires status Finalized. Each agentId must be on the job with a revealed manifest, and is paid at most once. cNGN is pulled from SETTLER via its allowance.
+- **Refunds:** `recordRefund` only records what TREASURY paid. Cumulative refunds can't exceed the fee. One x402 payment can't open two jobs (`paymentRecorded`).
+- **Admin and safety:** no upgradeability in v1. DEFAULT_ADMIN can pause and change the settler. `cancel` and `recordRefund` work while paused, so jobs can be unwound.
 
 ### 7.3 Deployment and verification
 
-```
-forge script script/Deploy.s.sol --rpc-url https://forno.celo.org --broadcast \
-  --verify --verifier etherscan --verifier-url https://api.celoscan.io/api   # [VERIFY] verifier URL
-# constructor: CNGN 0xF6829D7393dAe24509eb1E52eE8e572e2E271a4f
-#              SELF 0xaC3DF9ABf80d0F5c020C06B04Cced27763355944 (SelfAgentRegistry, mainnet)
-```
+The contract is deployed with `deployTagged` from `@ketryx/chain` (`pnpm --filter @ketryx/contracts deploy:celo`), not `forge script`. Two reasons:
+
+- Attribution tags must be on every transaction.
+- `withAttribution` doesn't wrap viem's `deployContract`; deployments sent that way came out untagged in testing.
+
+The tag sits after the constructor arguments, and the Anvil end-to-end run confirms they still decode.
+
+Source verification **[VERIFIED 28 Nov]**: Celoscan via Etherscan V2 (`--verifier etherscan --chain 42220`, needs `ETHERSCAN_API_KEY`) or Blockscout (`--verifier blockscout --verifier-url https://celo.blockscout.com/api/`, no key). Commands are in `packages/contracts/README.md`.
+
+Constructor on mainnet: cNGN `0xF6829D7393dAe24509eb1E52eE8e572e2E271a4f`; SelfAgentRegistry `0xaC3DF9ABf80d0F5c020C06B04Cced27763355944`; plus ADMIN, OPERATOR and SETTLER addresses.
 
 All operator transactions (`openJob`, `assign`, commit relays, `reveal`, `finalize`, `payout`, `recordRefund`) go through the attribution-tagged wallet client, so each one counts toward tagged activity. **Deploy to mainnet on Sun 29 Nov** so all later activity counts.
 
@@ -948,7 +957,7 @@ Phase 0 ran the read-only checks on 28 Nov 2026 (`pnpm day0:check`; results in `
 | 7 | Telegram in-app camera honours `capture=environment` (Android and iOS) | **Open:** real phones, Phase 4 |
 | 8 | `giveFeedback` on SelfReputationRegistry for witness agentIds (stretch) | Docs show `giveFeedback` on SelfReputationRegistry; untested |
 | 9 | AskBots round 2 date (newsletter: Thu 3 Dec; event page: Fri 4 Dec) | **Open** |
-| 10 | Celoscan verifier URL for `forge verify` | **Open:** Phase 1 |
+| 10 | Celoscan verifier URL for `forge verify` | **Verified:** Etherscan V2 serves chain 42220 (needs an API key); Blockscout works without one |
 | 11 | MiniPay Mini App registration process for ketryx.xyz | **Open:** Phase 7 |
 
 Also confirmed: Celo block time is 1.00 s (the EVM `blockhash` window is about 4 minutes, §6.3); the x402 facilitator lists `eip155:42220`; the ERC-8004 Identity Registry is deployed at the documented address.
