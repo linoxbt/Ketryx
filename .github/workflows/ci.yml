@@ -7,6 +7,19 @@ on:
 jobs:
   test:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: ketryx
+          POSTGRES_PASSWORD: ketryx
+          POSTGRES_DB: ketryx_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U ketryx" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      # Tests create a throwaway database per test file on this server.
+      TEST_DATABASE_URL: postgres://ketryx:ketryx@127.0.0.1:5432/ketryx_test
     steps:
       - uses: actions/checkout@v4
         with:
@@ -18,9 +31,9 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm typecheck
-      - run: pnpm test
 
-      # Contracts (Foundry comes from the @foundry-rs/forge and @foundry-rs/anvil dev dependencies)
+      # Contracts first: the worker tests deploy KetryxJobs on Anvil from these artifacts.
+      # (Foundry comes from the @foundry-rs/forge and @foundry-rs/anvil dev dependencies.)
       - name: forge build
         run: pnpm --filter @ketryx/contracts build
       - name: forge test
@@ -29,5 +42,8 @@ jobs:
         run: |
           pnpm --filter @ketryx/contracts bindings
           git diff --exit-code packages/chain/src/ketryxJobs.ts
+
+      - name: Unit and integration tests (Postgres, x402 flow, Anvil)
+        run: pnpm test
       - name: End-to-end job on Anvil
         run: pnpm --filter @ketryx/contracts e2e

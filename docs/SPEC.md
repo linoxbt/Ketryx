@@ -38,6 +38,7 @@ Every SDK call, endpoint, contract address and limit in this document was taken 
 | 13 | **Committed signer check** in `commitEvidence` (ecrecover + registry lookup), plus a note on Celo's 256-block `blockhash` window. | 6.3, 7.2 |
 | 14 | **Phase 0 results (28 Nov):** Textile minimum is $1 (one swap per job confirmed), Ramp is not on Celo, USD₮ x402 domain is "Tether USD" v1, the Self agent-key encoding is confirmed, Self mainnet allows 10 agents per human, Nigeria has full Self support, and challenge codes use Crockford base32. | 6.4, 7.2, 8.2, 11, 19 |
 | 15 | **Phase 1 contract:** `payout` pays each witness agent's Self NFT owner (the human's own wallet) instead of operator-supplied addresses; `addWitness` takes new deadlines; added `cancel`, `paymentRecorded` and `nullifierUsed`; deployments go through `deployTagged`. | 6.8, 7 |
+| 16 | **Phase 2 API:** checks that can refuse an order run before the 402 challenge; a job is paid only in x402's afterSettle hook; human sessions via `POST /v1/session`; access tokens via `?k=` or header; Self verifier replay cache keyed by signature; schema notes. | 8.1, 8.4, 8.5, 13 |
 
 ---
 
@@ -482,16 +483,30 @@ All operator transactions (`openJob`, `assign`, commit relays, `reveal`, `finali
 
 ### 8.1 Public and agent API (api.ketryx.xyz)
 
+Built in Phase 2: `apps/api` (Hono).
+
 | Method and path | Auth | Purpose |
 |---|---|---|
-| GET /v1/quote?type=&lat=&lng= | none | Price, witness count, ETA, coverage (eligible pool ≥ 2× needed), and the caller's tier |
-| POST /v1/jobs | x402 (USD₮ exact); optional Self Agent ID headers | Create and fund a job. Body: type, target {lat, lng, address, name, description}, referencePhotoUrl?, webhookUrl?. Returns jobId and a private `accessToken`. |
-| GET /v1/jobs/:id | accessToken or the paying wallet's signature | Status, witnesses (agentIds only), onchain tx links |
-| GET /v1/jobs/:id/report | accessToken or the paying wallet's signature | Final report JSON plus the signed reportHash; photos as time-limited signed URLs, **requester only** |
+| GET /v1/quote?type=&lat=&lng= | optional Self headers or session | Price (explicit USD₮), witness count, ETA, coverage (eligible pool ≥ 2× needed), the caller's tier and daily usage, and whether the order would be accepted |
+| POST /v1/jobs | x402 (USD₮ exact); optional Self Agent ID headers or session | Create and fund a job. Body: type, target {lat, lng, name, address?, description?, claim?}, referencePhotoUrl?, webhookUrl? (Self-verified tier only). Returns `jobId` and a private `accessToken`, shown once. |
+| POST /v1/session | wallet signature | Human sessions for the web / MiniPay page (§8.5). Body: address, issuedAt, EIP-191 signature of the session message. Returns a 12-hour token. |
+| GET /v1/jobs/:id | access token (`?k=` or `X-Ketryx-Access-Token`) | Status, payment state, witnesses (agentIds only), deadlines, onchain tx links |
+| GET /v1/jobs/:id/report | access token | Final report and reportHash once a verdict exists (409 `not_ready` before). Photos as time-limited signed URLs, **requester only** (Phase 5) |
 | POST /v1/jobs/:id/feedback | requester signature | Rating; Ketryx relays ERC-8004 `giveFeedback` if the requester has an agent wallet (stretch) |
-| GET /v1/stats | none | Public KPI totals only: jobs, witnesses paid, swaps, cNGN paid. **No target names, locations or photos.** |
-| GET /.well-known/agent-card.json | none | ERC-8004 registration file (section 11.6) |
-| GET /health | none | Liveness |
+| GET /v1/stats | none | Public KPI totals only: paid and completed jobs, distinct requesters, Self-verified agents served, witnesses paid, cNGN paid, tagged swaps. **No target names, locations or photos.** |
+| GET /.well-known/agent-card.json | none | ERC-8004 registration file (§11.6), with `registrations` filled from `KETRYX_AGENT_ID` |
+| GET /health | none | Liveness (checks the database) |
+
+**Order of checks on POST /v1/jobs.** Everything that could refuse an order runs *before* the 402 challenge, so a requester is never charged for a job Ketryx won't run:
+
+1. Validate the body (400).
+2. Identify the requester and tier (401 on a bad Self signature or session; never a silent downgrade).
+3. Check the job type is allowed for the tier (403).
+4. Check the daily limit (429). For unverified agents it is counted per paying wallet, read from the payment header on the paid retry.
+5. Check coverage (409 `no_coverage`).
+6. Check webhooks are allowed for the tier (403).
+
+**When a job counts as paid.** x402 verifies the payment, runs the handler (which creates the job as CREATED), then settles. Only the `afterSettle` hook marks the job paid, with the settlement transaction and payer, and queues `open-job`. A failed settlement leaves an unpaid CREATED row that is never opened. The 402 challenge's `resource.url` is pinned to `PUBLIC_API_URL`.
 
 ### 8.2 x402 seller configuration (POST /v1/jobs)
 
@@ -541,21 +556,19 @@ Never use a bare price like `"$5"` on Celo, because it silently resolves to USDC
 
 ### 8.4 Self verifier setup
 
-Used to verify **requester agents** (8.5), where the signer really is a different party from Ketryx.
+Used to verify **requester agents** (§8.5), where the signer really is a different party from Ketryx. `apps/api/src/requester.ts`:
 
 ```ts
-import { SelfAgentVerifier } from "@selfxyz/agent-sdk";
-export const requesterVerifier = SelfAgentVerifier.create()
-  .network("mainnet")
-  .requireAge(18)
-  .rateLimit({ perMinute: 30 })
-  .includeCredentials()
+SelfAgentVerifier.create()
+  .network("mainnet").requireAge(18)
+  .sybilLimit(10)              // Self mainnet's own cap; Ketryx limits per nullifier itself
+  .replayProtection(false)     // see below
+  .rateLimit({ perMinute: 60 }).maxAge(5 * 60_000)
   .build();
-// framework-free path used inside Hono:
-const r = await requesterVerifier.verify({ signature, timestamp, method, url, body });
-// r.valid, r.agentId, r.nullifier, r.proofExpiresAt, r.isExpiringSoon
-// throws if the chain is unreadable -> 503
+// verify({ signature, timestamp, method, url: pathname + search, body })
 ```
+
+`@x402/fetch` re-sends the *identical* signed request after paying, so the SDK's replay cache would reject the paid retry. Ketryx instead caches successful verifications by exact signature for the 5-minute max age (`cachedVerifier`). A replay within that window can only repeat the same order, which still has to be paid for.
 
 ### 8.5 Requester tiering: Self decides who is served and limited
 
@@ -566,6 +579,7 @@ const r = await requesterVerifier.verify({ signature, timestamp, method, url, bo
 | Human on web / MiniPay | Wallet-signed session | All job types | 5 jobs per wallet per day |
 
 - A Self-verified requester's nullifier also feeds conflict exclusion (6.2): they can't be drawn as a witness on their own job.
+- **Human sessions:** the page asks the wallet to sign `Ketryx session\nAddress: <lowercase address>\nIssued at: <ISO time>` (EIP-191). It must be within 5 minutes of server time. `POST /v1/session` returns an HMAC token (`ks1.…`, 12 hours) sent as `Authorization: Bearer`.
 - The tier is returned by `/v1/quote` and shown in the MCP tool output, so agent builders see why Self matters.
 
 ### 8.6 Workers (pg-boss queues)
@@ -780,6 +794,9 @@ forge-std @openzeppelin/contracts@5
 ---
 
 ## 13. Data model (Postgres)
+
+Built in Phase 2: `packages/server/src/db/schema.ts` (drizzle) is the source of truth; SQL migrations are in `packages/server/drizzle/` and run on API and worker start. Differences from the sketch below: jobs also store `spec`, `tier`, `limit_key`, `requester_agent_id`, `requester_nullifier`, `payer`, `paid_at`, `webhook_url` and the onchain deadlines; `audit_log` has a `tx_hash` column for the attribution CI check, and a trigger rejects UPDATE, DELETE and TRUNCATE. Queues (pg-boss) live in the `pgboss` schema of the same database.
+
 
 ```
 witnesses(id uuid pk, tg_user_id bigint unique, payout_address text, self_agent_id numeric unique,

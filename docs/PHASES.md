@@ -6,8 +6,8 @@ The 9-day plan from `SPEC.md` §18, split into 8 phases. Each phase ends with so
 |---|---|---|---|---|
 | 0 | Foundations and day-0 checks | Sat 28 Nov | 2, 11, 15, 16, 19 | **Code done.** Operator steps pending (passport scan, enrollment, ERC-8004) |
 | 1 | KetryxJobs contract | Sun 29 Nov | 7 | **Code done**, 56 forge tests + Anvil E2E green. Sepolia/mainnet deploy pending keys |
-| 2 | API core: quote, paid jobs, requester tiers | Mon 30 Nov | 8.1, 8.2, 8.4, 8.5, 13 | Next |
-| 3 | Witness onboarding: Telegram bot + Self | Mon 30 Nov – Tue 1 Dec | 4.1, 6.2, 8.3, 9 | |
+| 2 | API core: quote, paid jobs, requester tiers | Mon 30 Nov | 8.1, 8.2, 8.4, 8.5, 13 | **Code done**: 17 API + 5 worker + 6 server tests on real Postgres; x402 flow and Anvil openJob green. Live payment pending keys |
+| 3 | Witness onboarding: Telegram bot + Self | Mon 30 Nov – Tue 1 Dec | 4.1, 6.2, 8.3, 9 | Next |
 | 4 | Draw, capture, commit and reveal | Tue 1 Dec | 4.4, 6.3–6.5, 8.6, 9 | |
 | 5 | Scoring and verdict | Wed 2 Dec | 6.6, 6.7, 11.9 | |
 | 6 | Settlement: Textile swap and payouts | Wed 2 Dec | 6.8, 11.4 | |
@@ -50,6 +50,8 @@ Phases 3 and 4 overlap with 2, because the bot and Mini App don't depend on the 
 **Build:** `apps/api` (Hono): Postgres schema and migrations (§13), `GET /v1/quote` with coverage, `POST /v1/jobs` behind x402 (explicit USD₮ asset), requester tiering with `SelfAgentVerifier` (§8.5), `GET /v1/jobs/:id` and `/report` behind the access token, `/v1/stats`, `/.well-known/agent-card.json`, `/health`. pg-boss wiring in `apps/workers`. The funded job calls `openJob` through the tagged client.
 
 **Exit check:** a real x402 payment on mainnet creates a job row and an onchain `JobOpened`; an unverified agent is refused BUILD_STAGE; a Self-signed agent is accepted.
+
+**Done (28 Nov):** `packages/server` (schema, migrations, append-only audit log, sealing, pg-boss), `apps/api` (all §8.1 routes except feedback, pre-payment order checks, x402 seller with per-type USD₮ price and afterSettle recording, Self requester tiers, human sessions), `apps/workers` (idempotent open-job). Tested with real EIP-3009 payments against a stand-in facilitator, a live 402 challenge from the real Celo facilitator, and openJob on Anvil. **Remaining (operator):** X402_API_KEY, a deployed KetryxJobs, Railway/Supabase, then one real mainnet payment.
 
 ## Phase 3: Witness onboarding
 

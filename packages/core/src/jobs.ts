@@ -150,3 +150,17 @@ export function reserveUsdt(spec: JobTypeSpec): bigint {
 export function payoutTotalUsdt(spec: JobTypeSpec, validWitnesses: number): bigint {
   return spec.perWitnessUsdt * BigInt(validWitnesses);
 }
+
+/**
+ * Onchain deadlines set at openJob. The commit window covers the draw and
+ * invitations (10 min per invite, a few re-invites), travel and capture; reveals
+ * follow within an hour. Escalation extends both with addWitness.
+ */
+export const DRAW_AND_TRAVEL_MINUTES = 90;
+export const REVEAL_WINDOW_MINUTES = 60;
+
+export function jobDeadlines(spec: JobTypeSpec, from: Date): { commitDeadline: Date; revealDeadline: Date } {
+  const commitDeadline = new Date(from.getTime() + (spec.targetMinutes[1] + DRAW_AND_TRAVEL_MINUTES) * 60_000);
+  const revealDeadline = new Date(commitDeadline.getTime() + REVEAL_WINDOW_MINUTES * 60_000);
+  return { commitDeadline, revealDeadline };
+}

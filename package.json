@@ -23,6 +23,10 @@
   "pnpm": {
     "onlyBuiltDependencies": [
       "esbuild"
+    ],
+    "ignoredBuiltDependencies": [
+      "@foundry-rs/anvil",
+      "@foundry-rs/forge"
     ]
   }
 }

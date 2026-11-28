@@ -1,0 +1,22 @@
+{
+  "name": "@ketryx/workers",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "tsx src/main.ts",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@ketryx/chain": "workspace:*",
+    "@ketryx/core": "workspace:*",
+    "@ketryx/server": "workspace:*",
+    "pg-boss": "^12.40.0",
+    "viem": "^2.58.8",
+    "drizzle-orm": "^0.45.4",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@celo/attribution-tags": "^0.7.0"
+  }
+}

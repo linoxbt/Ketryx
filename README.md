@@ -4,7 +4,7 @@ A ground-truth network where agents buy physical-world verification from distinc
 
 Pay over x402, and Ketryx sends distinct, Self-verified humans the target didn't choose to look at a real place, compares what they saw, sends the verdict to the requester, and pays the witnesses in cNGN, with every step recorded on Celo.
 
-> **Status:** Phases 0–1 of 8 built (foundations, day-0 checks, KetryxJobs contract). Next: API core. Built for *Agents Open for Business* (Celo × Loops House): Self Agent ID and Stablecoin Corridors tracks.
+> **Status:** Phases 0–2 of 8 built (foundations, day-0 checks, KetryxJobs contract, API core). Next: witness onboarding. Built for *Agents Open for Business* (Celo × Loops House): Self Agent ID and Stablecoin Corridors tracks.
 
 ## Trust model (v1)
 
@@ -26,6 +26,12 @@ packages/
              Textile RFQ client, x402 asset config, ERC-8004 ABI, KetryxJobs ABI
   contracts/ KetryxJobs.sol (Foundry), unit + fuzz tests, cross-language vectors,
              tagged deploy script, Anvil end-to-end run (see its README)
+  server/    Postgres schema + migrations (drizzle), pg-boss queues, secret sealing,
+             append-only audit log, per-test databases
+apps/
+  api/       Hono API: quotes, x402-paid jobs, Self-based requester tiers, sessions,
+             private job reads, stats, ERC-8004 agent card
+  workers/   pg-boss workers: open-job (records paid jobs on KetryxJobs)
 scripts/day0/
   check.ts            read-only checks of the spec's [VERIFY] items
   self-passport.ts    real e-passport through Self registration (linked mode)
@@ -34,19 +40,35 @@ scripts/day0/
 agent-card.json       ERC-8004 registration file
 ```
 
-Coming in later phases: `packages/consensus`, `packages/mcp`, `apps/api`, `apps/workers`, `apps/bot`, `apps/miniapp`, `apps/web`.
+Coming in later phases: `packages/consensus`, `packages/mcp`, `apps/bot`, `apps/miniapp`, `apps/web`.
 
 ## Develop
 
-Requires Node 22 and pnpm 10.
+Requires Node 22, pnpm 10 and PostgreSQL 16.
 
 ```bash
 git submodule update --init --recursive   # forge-std + OpenZeppelin
 pnpm install
-pnpm test          # unit tests
+
+# A Postgres role that can create databases (tests make one per test file)
+sudo -u postgres psql -c "CREATE ROLE ketryx LOGIN PASSWORD 'ketryx' CREATEDB" \
+                      -c "CREATE DATABASE ketryx_test OWNER ketryx" \
+                      -c "CREATE DATABASE ketryx_dev OWNER ketryx"
+
+pnpm --filter @ketryx/contracts build   # artifacts for the Anvil tests
+pnpm test          # unit + integration tests (Postgres, x402 flow, Anvil)
 pnpm typecheck
 cp .env.example .env
 pnpm day0:check    # read-only checks against Celo mainnet
+```
+
+### Run the API and workers
+
+```bash
+# .env: DATABASE_URL, TREASURY_ADDRESS, KEY_ENCRYPTION_KEY, SESSION_SECRET, X402_API_KEY (API)
+#       + OPERATOR_PK, KETRYX_TAG, KETRYX_JOBS_ADDRESS (workers)
+pnpm --filter @ketryx/api dev       # http://localhost:8787  (runs migrations on start)
+pnpm --filter @ketryx/workers start
 ```
 
 ### Day-0 operator steps
